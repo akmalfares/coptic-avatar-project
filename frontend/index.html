@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Scene - مجمع نيقية (Coptic Avatar)</title>
+  <style>body{margin:0} canvas{display:block} #ui{position:fixed;right:10px;top:10px;z-index:3;background:rgba(255,255,255,0.95);padding:12px;border-radius:8px;font-family:Arial}</style>
+</head>
+<body>
+  <div id="ui">
+    <div><strong>Backend URL:</strong> <span id="backendLabel">ضع رابط الـ backend هنا بعد النشر</span></div><br/>
+    <input id="avatarUrl" placeholder="ضع رابط ملف avatar.glb هنا أو ارفع عبر الAPI" style="width:360px"/><br/><br/>
+    <select id="sceneSelect"><option value="nicene">مجمع نيقية</option></select><br/><br/>
+    <button id="loadBtn">تحميل الشخصية</button>
+    <button id="startDialog">ابدأ الحوار</button>
+    <div id="log" style="margin-top:8px;white-space:pre-wrap;max-width:360px"></div>
+    <div style="margin-top:8px;color:#666;font-size:12px">ملاحظة: بعد نشر الـ backend ضع رابط السيرفر في ملف index.html أو استخدم الواجهة لتحميل avatar عبر /api/upload</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.154.0/build/three.module.js';
+    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.154.0/examples/jsm/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.154.0/examples/jsm/controls/OrbitControls.js';
+
+    // ====== إعداد المشهد ======
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeaf0f6);
+    const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 1000);
+    camera.position.set(0,1.6,3);
+    const renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+    const controls = new OrbitControls(camera, renderer.domElement);
+
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+    dir.position.set(5,10,7);
+    scene.add(dir);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(30,30), new THREE.MeshStandardMaterial({color:0xffffff}));
+    ground.rotation.x = -Math.PI/2; ground.position.y = 0; scene.add(ground);
+
+    let avatarRoot=null, mixer=null, actions={};
+    const loader = new GLTFLoader();
+
+    document.getElementById('loadBtn').addEventListener('click', ()=> {
+      const url = document.getElementById('avatarUrl').value.trim();
+      if(!url) return alert('ضع رابط ملف avatar.glb أو ارفعه أولاً عبر الAPI');
+      loadAvatar(url);
+    });
+
+    function loadAvatar(url) {
+      if (avatarRoot) { scene.remove(avatarRoot); avatarRoot = null; mixer = null; actions = {}; }
+      loader.load(url, gltf => {
+        avatarRoot = gltf.scene;
+        avatarRoot.scale.set(1.0,1.0,1.0);
+        avatarRoot.position.set(0,0,0);
+        scene.add(avatarRoot);
+        if (gltf.animations && gltf.animations.length) {
+          mixer = new THREE.AnimationMixer(avatarRoot);
+          const idle = THREE.AnimationClip.findByName(gltf.animations,'Idle') || gltf.animations[0];
+          const talk = THREE.AnimationClip.findByName(gltf.animations,'Talk') || null;
+          actions.idle = mixer.clipAction(idle); actions.idle.play();
+          if (talk) actions.talk = mixer.clipAction(talk);
+        }
+      }, undefined, e => {
+        console.error('Load avatar error', e); alert('فشل تحميل الـ avatar — تحقق من الرابط أو من الـ CORS');
+      });
+    }
+
+    const clock = new THREE.Clock();
+    function animate(){ requestAnimationFrame(animate); const dt = clock.getDelta(); if(mixer) mixer.update(dt); renderer.render(scene,camera); }
+    animate();
+
+    // Dialogue flow: call backend chat endpoint
+    document.getElementById('startDialog').addEventListener('click', async ()=>{
+      const sceneId = document.getElementById('sceneSelect').value;
+      const avatarUrl = document.getElementById('avatarUrl').value.trim();
+      if(!avatarUrl) return alert('حدد رابط الـ avatar أولا');
+      appendLog('...طلب الحوار للسيرفر');
+      // === EDIT THIS: ضع رابط backend بعد نشره ===
+      const BACKEND = 'https://YOUR_BACKEND_DOMAIN'; // <-- غيّره بعد النشر
+      try {
+        const resp = await fetch(BACKEND + '/api/chat', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ sceneId, avatarUrl, userMessage: `ابدأ حواراً قصيراً لمشهد ${sceneId}`, history: [] })
+        });
+        const j = await resp.json();
+        appendLog('رد السيرفر: ' + (j.text || JSON.stringify(j)));
+        if (j.text) await speakText(j.text);
+      } catch (e) {
+        console.error(e);
+        alert('فشل الاتصال بالسيرفر - تأكد من تعديل BACKEND في الكود');
+      }
+    });
+
+    function appendLog(t){ const d=document.getElementById('log'); d.innerText = t + '\n' + d.innerText; }
+
+    function speakText(text){
+      return new Promise((resolve)=>{
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ar-SA';
+        u.onstart = ()=> {
+          if(actions.talk){ actions.idle?.stop(); actions.talk.reset().play(); }
+          else if (avatarRoot) avatarRoot.scale.x = 1.02;
+        };
+        u.onend = ()=> {
+          if(actions.talk){ actions.talk?.fadeOut(0.2); actions.idle?.play(); }
+          else if (avatarRoot) avatarRoot.scale.x = 1.0;
+          resolve();
+        };
+        speechSynthesis.speak(u);
+      });
+    }
+
+    window.addEventListener('resize', ()=>{ camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+  </script>
+</body>
+</html>

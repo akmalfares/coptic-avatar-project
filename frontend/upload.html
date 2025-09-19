@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Upload Avatar</title></head>
+<body>
+  <h3>رفع Avatar (GLB / GLTF / FBX)</h3>
+  <form id="f">
+    <input type="file" id="file" name="avatar" accept=".glb,.gltf,.fbx,.obj"/><br/><br/>
+    <button type="submit">رفع</button>
+  </form>
+  <div id="result"></div>
+  <script>
+    const form = document.getElementById('f');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = document.getElementById('file').files[0];
+      if(!file) return alert('اختر ملفا');
+      const fd = new FormData();
+      fd.append('avatar', file);
+      // تعديل: ضع رابط backend بعد النشر
+      const BACKEND = 'https://YOUR_BACKEND_DOMAIN';
+      try {
+        const r = await fetch(BACKEND + '/api/upload', { method: 'POST', body: fd });
+        const j = await r.json();
+        document.getElementById('result').innerText = 'Uploaded: ' + JSON.stringify(j);
+      } catch (e) {
+        alert('Upload failed: ' + e);
+      }
+    });
+  </script>
+</body>
+</html>
